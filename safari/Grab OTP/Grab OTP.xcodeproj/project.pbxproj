@@ -20,6 +20,7 @@
 		1FC36DAF2FB27842000FC33A /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DA92FB27842000FC33A /* popup.js */; };
 		1FC36DB02FB27842000FC33A /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DAA2FB27842000FC33A /* background.js */; };
 		1FC36DB12FB27842000FC33A /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DAB2FB27842000FC33A /* popup.html */; };
+		1FC36DB62FB27842000FC33A /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DB52FB27842000FC33A /* popup.css */; };
 		1FC36DB22FB27842000FC33A /* icons in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DAC2FB27842000FC33A /* icons */; };
 		1FC36DB32FB27842000FC33A /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DAD2FB27842000FC33A /* manifest.json */; };
 		1FC36DB42FB27842000FC33A /* otp-bridge.js in Resources */ = {isa = PBXBuildFile; fileRef = 1FC36DAE2FB27842000FC33A /* otp-bridge.js */; };
@@ -66,6 +67,7 @@
 		1FC36DA92FB27842000FC33A /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = Resources/popup.js; sourceTree = "<group>"; };
 		1FC36DAA2FB27842000FC33A /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = background.js; path = Resources/background.js; sourceTree = "<group>"; };
 		1FC36DAB2FB27842000FC33A /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = Resources/popup.html; sourceTree = "<group>"; };
+		1FC36DB52FB27842000FC33A /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; name = popup.css; path = Resources/popup.css; sourceTree = "<group>"; };
 		1FC36DAC2FB27842000FC33A /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = Resources/icons; sourceTree = "<group>"; };
 		1FC36DAD2FB27842000FC33A /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = Resources/manifest.json; sourceTree = "<group>"; };
 		1FC36DAE2FB27842000FC33A /* otp-bridge.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "otp-bridge.js"; path = "Resources/otp-bridge.js"; sourceTree = "<group>"; };
@@ -147,6 +149,7 @@
 				1FC36DA92FB27842000FC33A /* popup.js */,
 				1FC36DAA2FB27842000FC33A /* background.js */,
 				1FC36DAB2FB27842000FC33A /* popup.html */,
+				1FC36DB52FB27842000FC33A /* popup.css */,
 				1FC36DAC2FB27842000FC33A /* icons */,
 				1FC36DAD2FB27842000FC33A /* manifest.json */,
 				1FC36DAE2FB27842000FC33A /* otp-bridge.js */,
@@ -259,6 +262,7 @@
 				1FC36DB22FB27842000FC33A /* icons in Resources */,
 				1FC36DB32FB27842000FC33A /* manifest.json in Resources */,
 				1FC36DB12FB27842000FC33A /* popup.html in Resources */,
+				1FC36DB62FB27842000FC33A /* popup.css in Resources */,
 				1FC36DAF2FB27842000FC33A /* popup.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

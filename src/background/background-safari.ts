@@ -5,40 +5,10 @@ import type { AccountInfo } from '../shared/account-manager';
 import { generateCodeChallenge, generateCodeVerifier, exchangeCodeForTokens } from '../shared/pkce';
 import { GMAIL_SCOPE, REQUIRED_SCOPE, getTokenScopes, getUserEmail, refreshToken } from '../shared/oauth';
 import { checkForUpdates } from '../shared/version-check';
-import { getGmailMessageSubject, getGmailMessageTextContent } from './gmail-message-text';
-import { extractOtpFromText } from './otp-extractor';
-import { buildSenderQuery } from './gmail-query';
-import { fetchSmsOtpWithToken } from './sms-otp';
+import { handleFetchOtp, type FetchOtpMessage } from './otp-request';
 
 declare const __SAFARI_CLIENT_ID__: string;
 declare const __SAFARI_APP_BUNDLE_ID__: string;
-
-interface OTPResponse {
-  success: boolean;
-  otp?: string;
-  error?: string;
-}
-
-interface GmailMessage {
-  id: string;
-  snippet: string;
-}
-
-interface GmailSearchResponse {
-  messages?: GmailMessage[];
-}
-
-interface GmailMessageResponse {
-  payload: {
-    headers: Array<{ name: string; value: string }>;
-    parts?: Array<{
-      body: { data: string };
-      mimeType: string;
-    }>;
-    body?: { data: string };
-  };
-  snippet: string;
-}
 
 interface NativeOAuthResponse {
   success?: boolean;
@@ -55,8 +25,6 @@ interface AddAccountResponse {
 interface ExtensionMessage {
   action?: string;
   email?: string;
-  domain?: string;
-  source?: 'gmail' | 'sms';
 }
 
 interface SafariAlarm {
@@ -78,6 +46,9 @@ interface SafariBrowser {
       set(items: Record<string, unknown>): Promise<void>;
       remove(keys: string | string[]): Promise<void>;
     };
+  };
+  tabs: {
+    sendMessage(tabId: number, message: unknown, options?: { frameId: number }): Promise<unknown>;
   };
   runtime: {
     sendNativeMessage?: (
@@ -441,111 +412,7 @@ async function sendNativeOAuthMessage(authUrl: string, callbackScheme: string): 
   }
 }
 
-class SafariGmailOTPFetcher {
-
-  constructor(private accountStore: SafariAccountStore) {}
-
-  public async fetchOTPForDomain(domain: string): Promise<OTPResponse> {
-    try {
-      const tokenInfo = await this.accountStore.getActiveAccountToken();
-
-      if (!tokenInfo) {
-        const hasAccounts = await this.accountStore.hasAccounts();
-        if (!hasAccounts) {
-          return { success: false, error: 'No Gmail account configured. Click extension icon to add an account.' };
-        }
-        return { success: false, error: 'Gmail authentication expired. Please re-authenticate.' };
-      }
-
-      const messages = await this.searchGmailMessages(tokenInfo.token, tokenInfo.email, domain);
-      if (!messages || messages.length === 0) {
-        return { success: false, error: `No recent emails found for ${domain}` };
-      }
-
-      for (const message of messages.slice(0, 5)) {
-        const messageDetail = await this.getMessageDetail(tokenInfo.token, tokenInfo.email, message.id);
-        const otp = this.extractOTP(messageDetail);
-
-        if (otp) {
-          return { success: true, otp };
-        }
-      }
-
-      return { success: false, error: 'No OTP found in recent emails' };
-    } catch (error) {
-      console.error('[Safari Background] Error fetching OTP:', error);
-      return { success: false, error: (error as Error).message };
-    }
-  }
-
-  // Domain-agnostic fetch for codes forwarded from SMS by the phone relay.
-  public async fetchSmsOTP(): Promise<OTPResponse> {
-    try {
-      const tokenInfo = await this.accountStore.getActiveAccountToken();
-      if (!tokenInfo) {
-        const hasAccounts = await this.accountStore.hasAccounts();
-        return {
-          success: false,
-          error: hasAccounts
-            ? 'Gmail authentication expired. Please re-authenticate.'
-            : 'No Gmail account configured. Click extension icon to add an account.'
-        };
-      }
-
-      return await fetchSmsOtpWithToken(tokenInfo.token, tokenInfo.email);
-    } catch (error) {
-      console.error('[Safari Background] Error fetching SMS OTP:', error);
-      return { success: false, error: (error as Error).message };
-    }
-  }
-
-  private async searchGmailMessages(token: string, userEmail: string, domain: string): Promise<GmailMessage[]> {
-    const query = `${buildSenderQuery(domain)} newer_than:30m`;
-    const url = `https://www.googleapis.com/gmail/v1/users/${encodeURIComponent(userEmail)}/messages?q=${encodeURIComponent(query)}&maxResults=10`;
-
-    const response = await fetch(url, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`Gmail API error: ${response.status} - ${errorBody}`);
-    }
-
-    const data: GmailSearchResponse = await response.json();
-    return data.messages || [];
-  }
-
-  private async getMessageDetail(token: string, userEmail: string, messageId: string): Promise<GmailMessageResponse> {
-    const url = `https://www.googleapis.com/gmail/v1/users/${encodeURIComponent(userEmail)}/messages/${messageId}`;
-
-    const response = await fetch(url, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gmail API error: ${response.status}`);
-    }
-
-    return await response.json();
-  }
-
-  private extractOTP(message: GmailMessageResponse): string | null {
-    const content = getGmailMessageTextContent(message);
-    const subject = getGmailMessageSubject(message);
-    const searchText = `${subject}\n${message.snippet || ''}\n${content}`;
-    return extractOtpFromText(searchText);
-  }
-}
-
 const accountStore = new SafariAccountStore();
-const otpFetcher = new SafariGmailOTPFetcher(accountStore);
 
 browser.runtime.onMessage.addListener(async (message) => {
   if (message.action === 'getAccounts') {
@@ -579,13 +446,13 @@ browser.runtime.onMessage.addListener(async (message) => {
   }
 
   if (message.action === 'fetchOTP') {
-    if (message.source === 'sms') {
-      return otpFetcher.fetchSmsOTP();
-    }
-    if (!message.domain) {
-      return { success: false, error: 'Missing request domain.' };
-    }
-    return otpFetcher.fetchOTPForDomain(message.domain);
+    return handleFetchOtp(message as FetchOtpMessage, {
+      accounts: accountStore,
+      storage: browser.storage.local,
+      sendTabMessage: (tabId, tabMessage, options) => options
+        ? browser.tabs.sendMessage(tabId, tabMessage, options)
+        : browser.tabs.sendMessage(tabId, tabMessage)
+    });
   }
 });
 

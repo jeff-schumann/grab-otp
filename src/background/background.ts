@@ -1,20 +1,10 @@
 // Chrome background script - owns Gmail fetches, OAuth, and resilient OTP request processing.
 
 import { AccountManager, TOKEN_REFRESH_ALARM } from '../shared/account-manager';
-import type { OtpFillResult } from '../content/otp-finder';
-import { getGmailMessageSubject, getGmailMessageTextContent } from './gmail-message-text';
-import { extractOtpFromText } from './otp-extractor';
-import { buildSenderQuery } from './gmail-query';
-import { fetchSmsOtpWithToken } from './sms-otp';
+import { handleFetchOtp, type FetchOtpMessage } from './otp-request';
 
 declare const __CHROME_CLIENT_ID__: string;
 declare const __CHROME_CLIENT_SECRET__: string;
-
-interface OTPResponse {
-  success: boolean;
-  otp?: string;
-  error?: string;
-}
 
 interface AccountsResponse {
   accounts: Record<string, AccountInfo>;
@@ -30,81 +20,6 @@ interface AccountInfo {
   addedAt: number;
   lastUsedAt: number;
 }
-
-interface GmailMessage {
-  id: string;
-  threadId: string;
-}
-
-interface GmailSearchResponse {
-  messages?: GmailMessage[];
-}
-
-interface GmailMessageResponse {
-  payload: {
-    headers: Array<{ name: string; value: string }>;
-    parts?: Array<{
-      body: { data?: string };
-      mimeType: string;
-      parts?: Array<{
-        body: { data?: string };
-        mimeType: string;
-      }>;
-    }>;
-    body?: { data?: string };
-  };
-  snippet?: string;
-}
-
-type OtpSource = 'gmail' | 'sms';
-
-interface OtpRequestContext {
-  requestId: string;
-  tabId?: number;
-  frameIds: number[];
-  websiteDomain: string;
-  searchDomain: string;
-  autoFill: boolean;
-  source: OtpSource;
-}
-
-interface LatestOtpResult {
-  requestId: string;
-  success: boolean;
-  otp?: string;
-  domain: string;
-  websiteDomain?: string;
-  tabId?: number;
-  // Only populated for failures; the popup composes its own success copy
-  // (which depends on clipboard state it alone knows about).
-  message?: string;
-  autoFillResult?: OtpFillResult;
-  accountEmail?: string | null;
-  timestamp: number;
-}
-
-// Marker the popup reads on reopen so a request interrupted by an interactive
-// re-auth (which closes the popup) is shown as in-progress instead of being
-// restarted with a second click.
-interface InFlightRequest {
-  requestId: string;
-  websiteDomain: string;
-  startedAt: number;
-}
-
-interface FetchOtpMessage {
-  action: 'fetchOTP';
-  domain: string;
-  websiteDomain?: string;
-  autoFill?: boolean;
-  tabId?: number;
-  frameIds?: number[];
-  requestId?: string;
-  source?: OtpSource;
-}
-
-const LATEST_RESULT_KEY = 'latest_otp_result';
-const IN_FLIGHT_KEY = 'otp_request_in_flight';
 
 const chromeIdentity = {
   getRedirectURL: () => chrome.identity.getRedirectURL(),
@@ -145,243 +60,6 @@ const accountManager = new AccountManager(
   __CHROME_CLIENT_SECRET__
 );
 
-class GmailOTPFetcher {
-
-  public async fetchOTPForDomain(domain: string): Promise<OTPResponse> {
-    try {
-      console.log('[Chrome Background] Getting access token from AccountManager...');
-      const tokenInfo = await accountManager.getActiveAccountToken();
-
-      if (!tokenInfo) {
-        const hasAccounts = await accountManager.hasAccounts();
-        if (!hasAccounts) {
-          return { success: false, error: 'No Gmail account configured. Click extension icon to add an account.' };
-        }
-
-        return { success: false, error: 'Gmail authentication expired. Please re-authenticate.' };
-      }
-
-      const { token, email } = tokenInfo;
-      console.log('[Chrome Background] Using account:', email);
-
-      const messages = await this.searchGmailMessages(token, email, domain);
-      if (!messages || messages.length === 0) {
-        return { success: false, error: `No recent emails found for ${domain}` };
-      }
-
-      for (const message of messages.slice(0, 5)) {
-        const messageDetail = await this.getMessageDetail(token, email, message.id);
-        const otp = this.extractOTP(messageDetail);
-        if (otp) return { success: true, otp };
-      }
-
-      return { success: false, error: 'No OTP found in recent emails' };
-    } catch (error) {
-      console.error('[Chrome Background] Error fetching OTP:', error);
-      return { success: false, error: (error as Error).message };
-    }
-  }
-
-  // Domain-agnostic fetch for codes forwarded from SMS by the phone relay.
-  public async fetchSmsOTP(): Promise<OTPResponse> {
-    try {
-      const tokenInfo = await accountManager.getActiveAccountToken();
-      if (!tokenInfo) {
-        const hasAccounts = await accountManager.hasAccounts();
-        return {
-          success: false,
-          error: hasAccounts
-            ? 'Gmail authentication expired. Please re-authenticate.'
-            : 'No Gmail account configured. Click extension icon to add an account.'
-        };
-      }
-
-      return await fetchSmsOtpWithToken(tokenInfo.token, tokenInfo.email);
-    } catch (error) {
-      console.error('[Chrome Background] Error fetching SMS OTP:', error);
-      return { success: false, error: (error as Error).message };
-    }
-  }
-
-  private async searchGmailMessages(token: string, userEmail: string, domain: string): Promise<GmailMessage[]> {
-    const query = `${buildSenderQuery(domain)} newer_than:30m`;
-    const url = `https://www.googleapis.com/gmail/v1/users/${encodeURIComponent(userEmail)}/messages?q=${encodeURIComponent(query)}&maxResults=10`;
-
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      console.error('[Chrome Background] Gmail API error body:', errorBody);
-      throw new Error(`Gmail API error: ${response.status} - ${errorBody}`);
-    }
-
-    const data = await response.json() as GmailSearchResponse;
-    return data.messages || [];
-  }
-
-  private async getMessageDetail(token: string, userEmail: string, messageId: string): Promise<GmailMessageResponse> {
-    const url = `https://www.googleapis.com/gmail/v1/users/${encodeURIComponent(userEmail)}/messages/${messageId}`;
-
-    const response = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gmail API error: ${response.status}`);
-    }
-
-    return await response.json() as GmailMessageResponse;
-  }
-
-  private extractOTP(message: GmailMessageResponse): string | null {
-    const content = getGmailMessageTextContent(message);
-    const subject = getGmailMessageSubject(message);
-    const searchText = `${subject}\n${message.snippet || ''}\n${content}`;
-    return extractOtpFromText(searchText);
-  }
-
-}
-
-const otpFetcher = new GmailOTPFetcher();
-
-function generateRequestId(): string {
-  return crypto.randomUUID?.() ?? `otp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function createRequestContext(message: FetchOtpMessage): OtpRequestContext {
-  return {
-    requestId: message.requestId || generateRequestId(),
-    tabId: message.tabId,
-    frameIds: Array.from(new Set(message.frameIds || [])).filter(frameId => frameId >= 0),
-    websiteDomain: message.websiteDomain || message.domain,
-    searchDomain: message.domain,
-    autoFill: Boolean(message.autoFill && message.tabId),
-    source: message.source === 'sms' ? 'sms' : 'gmail'
-  };
-}
-
-async function storeLatestResult(result: LatestOtpResult): Promise<void> {
-  await chromeStorage.local.set({ [LATEST_RESULT_KEY]: result });
-}
-
-async function setInFlight(request: OtpRequestContext): Promise<void> {
-  const marker: InFlightRequest = {
-    requestId: request.requestId,
-    websiteDomain: request.websiteDomain,
-    startedAt: Date.now()
-  };
-  await chromeStorage.local.set({ [IN_FLIGHT_KEY]: marker });
-}
-
-async function clearInFlight(requestId: string): Promise<void> {
-  const stored = await chromeStorage.local.get([IN_FLIGHT_KEY]);
-  const current = stored[IN_FLIGHT_KEY] as InFlightRequest | undefined;
-  if (!current || current.requestId === requestId) {
-    await chromeStorage.local.remove(IN_FLIGHT_KEY);
-  }
-}
-
-async function sendOtpToBridge(request: OtpRequestContext, otp: string): Promise<OtpFillResult> {
-  if (!request.tabId) {
-    return { success: false, strategy: 'none', reason: 'missing-tab' };
-  }
-
-  const frameIds = request.frameIds.length > 0 ? request.frameIds : [undefined];
-  let lastError: unknown;
-
-  for (const frameId of frameIds) {
-    try {
-      const response = await chrome.tabs.sendMessage(
-        request.tabId,
-        { action: 'fillOTP', otp },
-        frameId === undefined ? undefined : { frameId }
-      ) as OtpFillResult | undefined;
-
-      if (response?.success) return response;
-      lastError = response?.reason ?? 'bridge-returned-false';
-    } catch (error) {
-      lastError = error;
-    }
-  }
-
-  if (request.frameIds.length > 0) {
-    try {
-      const response = await chrome.tabs.sendMessage(request.tabId, { action: 'fillOTP', otp }) as OtpFillResult | undefined;
-      if (response?.success) return response;
-      lastError = response?.reason ?? 'bridge-returned-false';
-    } catch (error) {
-      lastError = error;
-    }
-  }
-
-  const reason = lastError instanceof Error ? lastError.message : String(lastError ?? 'bridge-unavailable');
-  return { success: false, strategy: 'none', reason };
-}
-
-async function processOTPRequest(request: OtpRequestContext): Promise<LatestOtpResult> {
-  console.log('[Chrome Background] Processing OTP request:', request);
-  await setInFlight(request);
-
-  try {
-    const result = request.source === 'sms'
-      ? await otpFetcher.fetchSmsOTP()
-      : await otpFetcher.fetchOTPForDomain(request.searchDomain);
-    const activeEmail = await accountManager.getActiveAccountEmail();
-    const resultContext = {
-      websiteDomain: request.websiteDomain,
-      ...(request.tabId !== undefined ? { tabId: request.tabId } : {})
-    };
-
-    const latest: LatestOtpResult = result.success && result.otp
-      ? {
-        requestId: request.requestId,
-        success: true,
-        otp: result.otp,
-        domain: request.searchDomain,
-        ...resultContext,
-        autoFillResult: request.autoFill ? await sendOtpToBridge(request, result.otp) : undefined,
-        accountEmail: activeEmail,
-        timestamp: Date.now()
-      }
-      : {
-        requestId: request.requestId,
-        success: false,
-        domain: request.searchDomain,
-        ...resultContext,
-        message: result.error || `No OTP found in recent emails for ${request.searchDomain}`,
-        accountEmail: activeEmail,
-        timestamp: Date.now()
-      };
-
-    // Store the result before the finally clears the in-flight marker, so a
-    // reopened popup never observes a gap with neither value present.
-    await storeLatestResult(latest);
-    return latest;
-  } catch (error) {
-    const latest: LatestOtpResult = {
-      requestId: request.requestId,
-      success: false,
-      domain: request.searchDomain,
-      websiteDomain: request.websiteDomain,
-      ...(request.tabId !== undefined ? { tabId: request.tabId } : {}),
-      message: `Error: ${(error as Error).message}`,
-      timestamp: Date.now()
-    };
-    await storeLatestResult(latest);
-    return latest;
-  } finally {
-    await clearInFlight(request.requestId);
-  }
-}
-
 chrome.runtime.onMessage.addListener((message: { action?: string } & Record<string, unknown>, _sender, sendResponse) => {
   if (message.action === 'getAccounts') {
     (async () => {
@@ -418,19 +96,13 @@ chrome.runtime.onMessage.addListener((message: { action?: string } & Record<stri
   }
 
   if (message.action === 'fetchOTP') {
-    (async () => {
-      try {
-        const request = createRequestContext(message as unknown as FetchOtpMessage);
-        // Resolves after the full fetch + (optional) re-auth + fill cycle. If an
-        // interactive re-auth closed the popup, this response is dropped and the
-        // popup recovers the stored result on its next open instead.
-        const result = await processOTPRequest(request);
-        sendResponse({ success: true, requestId: request.requestId, result });
-      } catch (error) {
-        console.error('[Chrome Background] OTP request processing failed:', error);
-        sendResponse({ success: false, error: (error as Error).message });
-      }
-    })();
+    void handleFetchOtp(message as unknown as FetchOtpMessage, {
+      accounts: accountManager,
+      storage: chromeStorage.local,
+      sendTabMessage: (tabId, tabMessage, options) => options
+        ? chrome.tabs.sendMessage(tabId, tabMessage, options)
+        : chrome.tabs.sendMessage(tabId, tabMessage)
+    }).then(sendResponse);
     return true;
   }
 

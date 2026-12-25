@@ -1,4 +1,12 @@
-// Chrome popup controller.
+// Chrome and Safari popup controller.
+
+// Types only: see the note in otp-request.ts about runtime imports.
+import type {
+  FetchOtpMessage,
+  FetchOtpResponse,
+  InFlightRequest,
+  LatestOtpResult
+} from '../background/otp-request';
 
 type ExtensionApi = typeof chrome;
 
@@ -15,39 +23,6 @@ interface AccountInfo {
 interface AccountsResponse {
   accounts: Record<string, AccountInfo>;
   activeEmail: string | null;
-}
-
-interface OtpFillResult {
-  success: boolean;
-  strategy: 'segmented' | 'single' | 'focused' | 'none';
-  reason?: string;
-  score?: number;
-}
-
-interface LatestOtpResult {
-  requestId?: string;
-  success: boolean;
-  otp?: string;
-  domain: string;
-  websiteDomain?: string;
-  tabId?: number;
-  message?: string;
-  autoFillResult?: OtpFillResult;
-  accountEmail?: string | null;
-  timestamp: number;
-}
-
-interface InFlightRequest {
-  requestId: string;
-  websiteDomain: string;
-  startedAt: number;
-}
-
-interface FetchOtpStartResponse {
-  success: boolean;
-  requestId?: string;
-  result?: LatestOtpResult;
-  error?: string;
 }
 
 type DomainOverrides = Record<string, string>;
@@ -419,7 +394,7 @@ class PopupController {
         tabId: tab.id,
         frameIds,
         requestId
-      }) as FetchOtpStartResponse;
+      } satisfies FetchOtpMessage) as FetchOtpResponse;
 
       if (!response.success) {
         this.showStatus(response.error || 'Unable to start OTP request', 'error');
@@ -427,7 +402,7 @@ class PopupController {
         return;
       }
 
-      if (response.result) await this.renderResult(response.result);
+      await this.renderResult(response.result);
     } catch (error) {
       console.error('Error handling OTP request:', error);
       this.showStatus(`Error: ${(error as Error).message}`, 'error');
@@ -472,7 +447,7 @@ class PopupController {
         tabId: tab.id,
         frameIds,
         requestId
-      }) as FetchOtpStartResponse;
+      } satisfies FetchOtpMessage) as FetchOtpResponse;
 
       if (!response.success) {
         this.showStatus(response.error || 'Unable to start SMS code request', 'error');
@@ -480,7 +455,7 @@ class PopupController {
         return;
       }
 
-      if (response.result) await this.renderResult(response.result);
+      await this.renderResult(response.result);
     } catch (error) {
       console.error('Error handling SMS OTP request:', error);
       this.showStatus(`Error: ${(error as Error).message}`, 'error');
@@ -573,7 +548,9 @@ class PopupController {
   private async shouldRestoreLatestResult(result: LatestOtpResult): Promise<boolean> {
     const age = Date.now() - result.timestamp;
     if (age > RESULT_TTL_MS) return false;
-    if (!this.isAutoFilledResult(result)) return true;
+    // An uncopied code is worth recovering even if it was filled: showing it
+    // lets the popup do the copy.
+    if (!this.isAutoFilledResult(result) || !result.copied) return true;
     if (age > AUTO_FILLED_RESULT_TTL_MS) return false;
 
     return this.isSamePageAsResult(result);
@@ -612,18 +589,16 @@ class PopupController {
     this.setLoading(false);
 
     if (result.success && result.otp) {
-      const copied = await this.copyToClipboard(result.otp);
-      const suffix = copied ? ' & copied' : '';
       const autoFilled = this.isAutoFilledResult(result);
-      const message = autoFilled
-        ? `OTP auto-filled${suffix}: ${result.otp}`
-        : copied
-          ? `OTP copied to clipboard: ${result.otp}`
-          : `OTP: ${result.otp}`;
+      const copied = result.copied === true || await this.copyToClipboard(result.otp);
+      this.showOtp(result.otp, copied, autoFilled);
 
-      this.showStatus(message, 'success');
-      if (!autoFilled) await extensionApi.storage.local.remove(LATEST_RESULT_KEY);
-      if (autoFilled && options.closeOnAutoFill !== false) await this.returnFocusToPageAndClose();
+      // Only a filled and background-copied result is kept, for the brief
+      // same-page restore. Anything else has now been handed to the user.
+      if (!autoFilled || !result.copied) await extensionApi.storage.local.remove(LATEST_RESULT_KEY);
+
+      // Stay open if the copy failed, so the Copy button is reachable.
+      if (autoFilled && copied && options.closeOnAutoFill !== false) await this.returnFocusToPageAndClose();
       return;
     } else {
       this.showStatus(result.message || 'No OTP found in recent emails', 'error');
@@ -643,33 +618,52 @@ class PopupController {
     }
   }
 
+  private showOtp(otp: string, copied: boolean, autoFilled: boolean): void {
+    const outcome = [autoFilled && 'auto-filled', copied && 'copied'].filter(Boolean).join(' & ');
+    this.showStatus(outcome ? `OTP: ${otp} (${outcome})` : `OTP: ${otp}`, 'success');
+    if (copied) return;
+
+    const copyButton = document.createElement('button');
+    copyButton.type = 'button';
+    copyButton.className = 'copy-button';
+    copyButton.textContent = 'Copy code';
+    copyButton.addEventListener('click', async () => {
+      if (await this.copyToClipboard(otp)) {
+        this.showOtp(otp, true, autoFilled);
+      } else {
+        copyButton.textContent = 'Copy failed. Try again';
+      }
+    });
+    this.statusElement.appendChild(copyButton);
+  }
+
   private async copyToClipboard(text: string): Promise<boolean> {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      console.warn('Clipboard write failed, trying fallback:', error);
+    }
 
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.setAttribute('readonly', '');
-      textarea.style.position = 'fixed';
-      textarea.style.left = '-9999px';
-      textarea.style.top = '0';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '0';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
 
-      try {
-        textarea.focus();
-        textarea.select();
-        textarea.setSelectionRange(0, text.length);
-        return document.execCommand('copy');
-      } finally {
-        textarea.remove();
-      }
+    try {
+      textarea.focus();
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      return document.execCommand('copy');
     } catch (error) {
       console.error('Failed to copy to clipboard:', error);
       return false;
+    } finally {
+      textarea.remove();
     }
   }
 
