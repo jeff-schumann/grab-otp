@@ -168,19 +168,31 @@ class FirefoxPopupController {
     }
 
     // Render dropdown list
-    this.accountList.innerHTML = '';
+    this.accountList.replaceChildren();
 
     emails.forEach(email => {
       const isActive = email === activeEmail;
       const item = document.createElement('div');
       item.className = `account-item${isActive ? ' active' : ''}`;
-      item.innerHTML = `
-        ${isActive ? '<span class="account-item-check">✓</span>' : ''}
-        <span class="account-item-email">${email}</span>
-        <button class="account-remove-btn" title="Remove account" data-email="${email}">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-        </button>
-      `;
+
+      if (isActive) {
+        const check = document.createElement('span');
+        check.className = 'account-item-check';
+        check.textContent = '✓';
+        item.appendChild(check);
+      }
+
+      const label = document.createElement('span');
+      label.className = 'account-item-email';
+      label.textContent = email;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'account-remove-btn';
+      removeBtn.title = 'Remove account';
+      removeBtn.dataset.email = email;
+      removeBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+
+      item.append(label, removeBtn);
 
       // Click to switch account
       item.addEventListener('click', (e) => {
@@ -191,8 +203,7 @@ class FirefoxPopupController {
       });
 
       // Remove button
-      const removeBtn = item.querySelector('.account-remove-btn');
-      removeBtn?.addEventListener('click', (e) => {
+      removeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.handleRemoveAccount(email);
       });

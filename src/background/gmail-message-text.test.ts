@@ -50,6 +50,11 @@ describe('htmlToText', () => {
     expect(htmlToText('<style>p{color:red}</style><p>Hi</p><script>var x=1</script>'))
       .toBe('Hi');
   });
+
+  it('drops script and style content when the end tag has spaces or attributes', () => {
+    expect(htmlToText('<style>p{width:123456px}</style ><p>Hi</p><script>var x=654321</script\n foo>'))
+      .toBe('Hi');
+  });
 });
 
 describe('getGmailMessageSubject', () => {
