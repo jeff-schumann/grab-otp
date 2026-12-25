@@ -12,14 +12,14 @@ jobs:
     
     strategy:
       matrix:
-        node-version: [20, 22]
+        node-version: [22, 24]
     
     steps:
     - name: Checkout code
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
       
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@v7
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
@@ -66,13 +66,13 @@ jobs:
         cat dist/firefox/manifest.json
         
     - name: Upload Chrome build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: chrome-extension-${{ matrix.node-version }}
         path: dist/chrome/
         
     - name: Upload Firefox build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: firefox-extension-${{ matrix.node-version }}
         path: dist/firefox/

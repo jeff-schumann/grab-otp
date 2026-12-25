@@ -1,7 +1,7 @@
 # Privacy Policy for Grab OTP
 
-**Last Updated**: June 10, 2026
-**Version**: 1.1.0
+**Last Updated**: December 25, 2026
+**Version**: 1.2.0
 
 ## Overview
 
@@ -82,6 +82,16 @@ Grab OTP contacts Google services for:
 Google receives the information required for those requests, such as OAuth tokens, Gmail API requests, Gmail search queries, message IDs requested, and normal network metadata. Google's handling of that information is governed by [Google's Privacy Policy](https://policies.google.com/privacy).
 
 Grab OTP's use of Google user data is limited to providing and improving the extension's user-facing OTP retrieval and auto-fill features. Grab OTP does not sell Google user data, use it for advertising, transfer it to data brokers, or allow humans to read Gmail data except if required for security, legal compliance, or with your explicit consent.
+
+#### Firefox Data Disclosure
+
+Firefox shows a data disclosure when you install Grab OTP. It lists these categories because Grab OTP sends the following to Google, and only to Google:
+
+- **Authentication information**: OAuth tokens used to access your Gmail account
+- **Browsing activity**: the domain of the website you request a code for, used as a Gmail search
+- **Personally identifying information**: the email address of your connected Gmail account
+
+Email content is read from Gmail and processed locally in your browser. Grab OTP does not send it anywhere.
 
 ### GitHub
 
@@ -173,4 +183,4 @@ We may update this privacy policy as the extension, browser store requirements, 
 
 If you have questions about this policy or Grab OTP's privacy practices, open an issue in the project repository:
 
-[https://github.com/jefe-johann/grab-otp/issues](https://github.com/jefe-johann/grab-otp/issues)
+[https://github.com/jeff-schumann/grab-otp/issues](https://github.com/jeff-schumann/grab-otp/issues)

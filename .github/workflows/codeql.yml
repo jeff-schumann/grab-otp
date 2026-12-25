@@ -1,12 +1,12 @@
 name: "CodeQL Security Analysis"
 
+# No schedule on purpose: GitHub disables scheduled workflows after 60 days
+# without repo activity, which also stops their push and pull request scans.
 on:
   push:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
-  schedule:
-    - cron: '0 6 * * 1'  # Weekly on Mondays at 6 AM UTC
 
 jobs:
   analyze:
@@ -19,29 +19,17 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v6
+      uses: actions/checkout@v7
 
+    # CodeQL reads TypeScript source directly, so no install or build is needed.
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v3
+      uses: github/codeql-action/init@v4
       with:
-        languages: typescript
+        languages: javascript-typescript
+        build-mode: none
         config-file: ./.github/codeql-config.yml
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v6
-      with:
-        node-version: '20'
-        cache: 'npm'
-
-    - name: Install dependencies
-      run: npm ci
-
-    - name: Build project
-      run: |
-        npm run build:chrome
-        npm run build:firefox
-
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v3
+      uses: github/codeql-action/analyze@v4
       with:
         category: "/language:typescript"

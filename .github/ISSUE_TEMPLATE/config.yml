@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Privacy & Security Questions
-    url: https://github.com/jefe-johann/grab-otp/blob/master/PRIVACY_POLICY.md
+    url: https://github.com/jeff-schumann/grab-otp/blob/master/PRIVACY_POLICY.md
     about: Questions about data privacy and security practices
   - name: Firefox Add-on Store
     url: https://addons.mozilla.org/

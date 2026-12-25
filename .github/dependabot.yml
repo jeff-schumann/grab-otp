@@ -1,22 +1,33 @@
 version: 2
 updates:
-  # Enable version updates for npm
+  # Routine updates arrive as one grouped PR a month, with majors kept separate.
+  # The cooldown skips releases under a week old, matching the local pkg-guard
+  # policy. Security fixes ignore both the schedule and the cooldown.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
+      interval: "monthly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
-    reviewers:
-      - "jefe-johann"
     commit-message:
       prefix: "deps"
       include: "scope"
-    
-  # Enable security updates for GitHub Actions
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

@@ -118,7 +118,7 @@ async function checkForUpdates(currentVersion: string): Promise<void> {
       return;
     }
 
-    const response = await fetch('https://api.github.com/repos/jefe-johann/grab-otp/releases/latest', {
+    const response = await fetch('https://api.github.com/repos/jeff-schumann/grab-otp/releases/latest', {
       headers: { Accept: 'application/vnd.github.v3+json' }
     });
 

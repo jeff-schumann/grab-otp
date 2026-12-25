@@ -41,7 +41,7 @@ A cross-browser WebExtension that automatically retrieves OTP codes from Gmail b
 ### From Source (For Developers)
 
 **Prerequisites:**
-- Node.js 18+ (Node.js 22 LTS recommended)
+- Node.js 22.13+ (Node.js 24 LTS recommended)
 - npm (comes with Node.js)
 
 **Build Steps:**

@@ -68,15 +68,15 @@ export default defineConfig(({ mode }) => {
   // Load env file based on mode (development/production)
   const env = loadEnv(mode, process.cwd(), '');
   checkCredentials(env, mode);
-  const rollupInput: Record<string, string> = {
+  const entryPoints: Record<string, string> = {
     background: isFirefox
-      ? resolve(__dirname, 'src/background/background-firefox.ts')
+      ? resolve(import.meta.dirname, 'src/background/background-firefox.ts')
       : isSafari
-        ? resolve(__dirname, 'src/background/background-safari.ts')
-        : resolve(__dirname, 'src/background/background.ts'),
+        ? resolve(import.meta.dirname, 'src/background/background-safari.ts')
+        : resolve(import.meta.dirname, 'src/background/background.ts'),
     popup: isFirefox
-      ? resolve(__dirname, 'src/popup/popup-firefox.ts')
-      : resolve(__dirname, 'src/popup/popup.ts')
+      ? resolve(import.meta.dirname, 'src/popup/popup-firefox.ts')
+      : resolve(import.meta.dirname, 'src/popup/popup.ts')
   };
 
   // Each target gets exactly one bridge entry so the shared otp-finder module
@@ -84,15 +84,15 @@ export default defineConfig(({ mode }) => {
   // separate chunk, which breaks executeScript-injected content scripts that
   // cannot resolve ES imports at runtime.
   if (isFirefox) {
-    rollupInput['otp-bridge-firefox'] = resolve(__dirname, 'src/content/otp-bridge-firefox.ts');
+    entryPoints['otp-bridge-firefox'] = resolve(import.meta.dirname, 'src/content/otp-bridge-firefox.ts');
   } else {
-    rollupInput['otp-bridge'] = resolve(__dirname, 'src/content/otp-bridge.ts');
+    entryPoints['otp-bridge'] = resolve(import.meta.dirname, 'src/content/otp-bridge.ts');
   }
 
   return {
     build: {
-      rollupOptions: {
-        input: rollupInput,
+      rolldownOptions: {
+        input: entryPoints,
         output: {
           entryFileNames: '[name].js',
           chunkFileNames: '[name].js',
@@ -108,7 +108,7 @@ export default defineConfig(({ mode }) => {
     },
     resolve: {
       alias: {
-        '@': resolve(__dirname, 'src')
+        '@': resolve(import.meta.dirname, 'src')
       }
     },
     define: {
@@ -134,14 +134,14 @@ export default defineConfig(({ mode }) => {
           }
         },
         writeBundle(options) {
-          const distDir = options.dir || resolve(__dirname, 'dist');
+          const distDir = options.dir || resolve(import.meta.dirname, 'dist');
 
           // Copy and process appropriate manifest with client ID injection
           const manifestSrc = isFirefox
-            ? resolve(__dirname, 'src/manifest-firefox.json')
+            ? resolve(import.meta.dirname, 'src/manifest-firefox.json')
             : isSafari
-              ? resolve(__dirname, 'src/manifest-safari.json')
-              : resolve(__dirname, 'src/manifest.json');
+              ? resolve(import.meta.dirname, 'src/manifest-safari.json')
+              : resolve(import.meta.dirname, 'src/manifest.json');
 
           let manifestContent = readFileSync(manifestSrc, 'utf8');
 
@@ -156,14 +156,14 @@ export default defineConfig(({ mode }) => {
 
           // Copy appropriate popup HTML for each browser
           const popupHtmlSrc = isFirefox
-            ? resolve(__dirname, 'src/popup/popup.html')  // Firefox uses polyfill
-            : resolve(__dirname, 'src/popup/popup-chrome.html');  // Chrome/Safari use native APIs
+            ? resolve(import.meta.dirname, 'src/popup/popup.html')  // Firefox uses polyfill
+            : resolve(import.meta.dirname, 'src/popup/popup-chrome.html');  // Chrome/Safari use native APIs
 
           copyFileSync(popupHtmlSrc, resolve(distDir, 'popup.html'));
 
           // Copy shared popup stylesheet (referenced by both popup variants)
           copyFileSync(
-            resolve(__dirname, 'src/popup/popup.css'),
+            resolve(import.meta.dirname, 'src/popup/popup.css'),
             resolve(distDir, 'popup.css')
           );
 
@@ -174,7 +174,7 @@ export default defineConfig(({ mode }) => {
           }
 
           [16, 32, 48, 128].forEach(size => {
-            const srcIcon = resolve(__dirname, `src/icons/icon${size}.png`);
+            const srcIcon = resolve(import.meta.dirname, `src/icons/icon${size}.png`);
             const distIcon = resolve(iconsDir, `icon${size}.png`);
             if (existsSync(srcIcon)) {
               copyFileSync(srcIcon, distIcon);
@@ -183,7 +183,7 @@ export default defineConfig(({ mode }) => {
 
           // Copy browser-polyfill.js only for Firefox (background script needs it)
           if (isFirefox) {
-            const polyfillSrc = resolve(__dirname, 'node_modules/webextension-polyfill/dist/browser-polyfill.js');
+            const polyfillSrc = resolve(import.meta.dirname, 'node_modules/webextension-polyfill/dist/browser-polyfill.js');
             const polyfillDist = resolve(distDir, 'browser-polyfill.js');
             if (existsSync(polyfillSrc)) {
               copyFileSync(polyfillSrc, polyfillDist);
