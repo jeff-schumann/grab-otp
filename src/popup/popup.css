@@ -62,6 +62,19 @@ body {
   color: #a8401f;
 }
 
+.copy-button {
+  display: block;
+  margin: 8px auto 0;
+  padding: 6px 14px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .grab-button {
   width: 100%;
   padding: 12px;

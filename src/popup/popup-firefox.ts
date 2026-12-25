@@ -26,6 +26,7 @@ interface LatestOtpResult {
   otp?: string;
   domain: string;
   message?: string;
+  copied?: boolean;
   tabId?: number;
   autoFillResult?: OtpFillResult;
   accountEmail?: string | null;
@@ -503,12 +504,13 @@ class FirefoxPopupController {
 
       if (!isRestore) {
         // Active path: the result just landed while the popup is open & polling.
-        this.displayResult(result);
         this.setLoading(false);
         this.stopResultPolling();
+        const copied = await this.displayResult(result);
 
         if (autoFilled) {
-          if (!this.hasClosed) {
+          // Stay open if the copy failed, so the Copy button is reachable.
+          if (copied && !this.hasClosed) {
             this.hasClosed = true;
             await this.returnFocusToPageAndClose(result.tabId);
           }
@@ -528,27 +530,59 @@ class FirefoxPopupController {
         const fresh = Date.now() - result.timestamp <= AUTO_FILLED_RESULT_TTL_MS;
         if (fresh && await this.isSamePageAsResult(result)) {
           // Re-show the auto-filled result, but do NOT close again.
-          this.displayResult(result);
+          await this.displayResult(result);
         } else {
           await browser.storage.local.remove('latest_otp_result');
         }
         return;
       }
 
-      this.displayResult(result);
+      await this.displayResult(result);
       await browser.storage.local.remove('latest_otp_result');
     } catch (error) {
       console.log('Could not check recent results:', error);
     }
   }
 
-  private displayResult(result: LatestOtpResult) {
-    if (result.success && result.otp) {
-      this.showStatus(`${result.message}`, 'success');
-      // Auto-select the OTP text for easy copying
-      this.statusElement.setAttribute('data-otp', result.otp);
-    } else {
-      this.showStatus(`${result.message}`, 'error');
+  // Returns whether the code is on the clipboard.
+  private async displayResult(result: LatestOtpResult): Promise<boolean> {
+    if (!result.success || !result.otp) {
+      this.showStatus(result.message || 'No OTP found in recent emails', 'error');
+      return false;
+    }
+
+    // The background normally copies the code; retry here if it could not.
+    const copied = result.copied === true || await this.copyToClipboard(result.otp);
+    this.showOtp(result.otp, copied, this.isAutoFilledResult(result));
+    return copied;
+  }
+
+  private showOtp(otp: string, copied: boolean, autoFilled: boolean) {
+    const outcome = [autoFilled && 'auto-filled', copied && 'copied'].filter(Boolean).join(' & ');
+    this.showStatus(outcome ? `OTP: ${otp} (${outcome})` : `OTP: ${otp}`, 'success');
+    if (copied) return;
+
+    const copyButton = document.createElement('button');
+    copyButton.type = 'button';
+    copyButton.className = 'copy-button';
+    copyButton.textContent = 'Copy code';
+    copyButton.addEventListener('click', async () => {
+      if (await this.copyToClipboard(otp)) {
+        this.showOtp(otp, true, autoFilled);
+      } else {
+        copyButton.textContent = 'Copy failed. Try again';
+      }
+    });
+    this.statusElement.appendChild(copyButton);
+  }
+
+  private async copyToClipboard(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      console.error('[Firefox Popup] Failed to copy to clipboard:', error);
+      return false;
     }
   }
 

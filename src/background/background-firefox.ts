@@ -56,11 +56,15 @@ class FirefoxGmailOTPFetcher {
         : await this.fetchOTPForDomain(domain);
 
       if (result.success && result.otp) {
+        // Copy before filling, so the code is on the clipboard even if the fill
+        // misses or the popup has already closed.
+        const copied = await this.copyToClipboard(result.otp);
+
+        // Capture the bridge's fill result so the popup can decide whether to
+        // close. Mirrors Chrome's sendOtpToBridge: never throws — a missing
+        // bridge or a failed fill resolves to success:false instead.
+        let autoFillResult: OtpFillResult | undefined;
         if (autoFill && tabId) {
-          // Capture the bridge's fill result so the popup can decide whether to
-          // close. Mirrors Chrome's sendOtpToBridge: never throws — a missing
-          // bridge or a failed fill resolves to success:false instead.
-          let autoFillResult: OtpFillResult | undefined;
           try {
             console.log('[Firefox Background] Sending OTP to bridge for auto-fill');
             autoFillResult = await browser.tabs.sendMessage(
@@ -68,38 +72,20 @@ class FirefoxGmailOTPFetcher {
               { action: 'fillOTP', otp: result.otp }
             ) as OtpFillResult | undefined;
           } catch (error) {
-            console.log('[Firefox Background] Bridge not available, falling back to clipboard:', error);
+            console.log('[Firefox Background] Bridge not available:', error);
             autoFillResult = { success: false, strategy: 'none', reason: (error as Error).message };
           }
-
-          // Always copy to clipboard as backup
-          await this.copyToClipboard(result.otp);
-
-          const message = autoFillResult?.success
-            ? `OTP: ${result.otp} (auto-filled & copied)`
-            : `OTP: ${result.otp} (copied to clipboard)`;
-
-          await this.showPopupWithResult({
-            success: true,
-            otp: result.otp,
-            domain: domain,
-            message,
-            tabId,
-            autoFillResult
-          });
-        } else {
-          // Copy to clipboard (original behavior)
-          await this.copyToClipboard(result.otp);
-          await this.showPopupWithResult({
-            success: true,
-            otp: result.otp,
-            domain: domain,
-            message: `OTP: ${result.otp} (copied to clipboard)`
-          });
         }
 
+        await this.showPopupWithResult({
+          success: true,
+          otp: result.otp,
+          domain,
+          copied,
+          ...(autoFillResult ? { tabId, autoFillResult } : {})
+        });
 
-        console.log('OTP found and copied successfully');
+        console.log(`OTP found (copied: ${copied}, auto-filled: ${autoFillResult?.success === true})`);
       } else {
         // Show popup with error result
         await this.showPopupWithResult({
@@ -196,63 +182,16 @@ class FirefoxGmailOTPFetcher {
     }
   }
 
-  private async copyToClipboard(text: string): Promise<void> {
+  // Writes from the background page rather than the web page: the user's click
+  // lands on the popup, so the page never has the user activation Firefox wants.
+  // The clipboardWrite permission lifts that requirement here.
+  private async copyToClipboard(text: string): Promise<boolean> {
     try {
-      // Firefox clipboard via programmatic injection (activeTab permission)
-      const results = await browser.tabs.query({active: true, currentWindow: true});
-      if (results.length > 0 && results[0].id) {
-        try {
-          // Programmatic injection of clipboard helper
-          const clipboardResult = await browser.tabs.executeScript(results[0].id, {
-            code: `
-              (function() {
-                const text = '${text.replace(/[\\'"`]/g, '')}'; // Sanitize
-
-                // Validate OTP format
-                if (!/^\\d{4,8}$/.test(text)) {
-                  return 'invalid_format';
-                }
-
-                // Try modern clipboard API first
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                  navigator.clipboard.writeText(text).then(() => {
-                    console.log('Clipboard copy successful (modern API)');
-                  }).catch(err => {
-                    console.log('Modern clipboard API failed:', err);
-                  });
-                  return 'modern_api_attempted';
-                }
-
-                // Fallback to execCommand
-                const textarea = document.createElement('textarea');
-                textarea.value = text;
-                textarea.style.position = 'fixed';
-                textarea.style.left = '-9999px';
-                textarea.style.top = '-9999px';
-                document.body.appendChild(textarea);
-                textarea.focus();
-                textarea.select();
-                const success = document.execCommand('copy');
-                document.body.removeChild(textarea);
-
-                return success ? 'execCommand_success' : 'execCommand_failed';
-              })();
-            `
-          });
-
-          console.log('Programmatic clipboard injection result:', clipboardResult);
-          return;
-        } catch (error) {
-          console.log('Programmatic injection failed:', error);
-          // If we can't inject, we'll just proceed without clipboard copy
-        }
-      }
-
-      console.warn('No active tab found for clipboard operations');
-
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch (error) {
-      console.error('Failed to copy to clipboard:', error);
-      // Don't throw - we still want to show the notification
+      console.error('[Firefox Background] Failed to copy to clipboard:', error);
+      return false;
     }
   }
 
@@ -260,7 +199,9 @@ class FirefoxGmailOTPFetcher {
     success: boolean;
     otp?: string;
     domain: string;
-    message: string;
+    // Failures only; the popup words its own success message.
+    message?: string;
+    copied?: boolean;
     tabId?: number;
     autoFillResult?: OtpFillResult;
   }): Promise<void> {
